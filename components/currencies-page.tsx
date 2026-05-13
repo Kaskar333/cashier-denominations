@@ -65,7 +65,8 @@ export function CurrenciesPage() {
     deleteDenomination,
     isAdmin,
   } = useApp();
-  const { currencies } = state;
+  const { currencies, settings } = state;
+  const baseCurrency = currencies.find(c => c.id === settings.baseCurrencyId) || currencies[0];
 
   // Currency dialog state
   const [isCurrencyDialogOpen, setIsCurrencyDialogOpen] = useState(false);
@@ -73,6 +74,7 @@ export function CurrenciesPage() {
   const [currencyCode, setCurrencyCode] = useState('');
   const [currencyName, setCurrencyName] = useState('');
   const [currencySymbol, setCurrencySymbol] = useState('');
+  const [exchangeRate, setExchangeRate] = useState('1.0');
 
   // Denomination dialog state
   const [isDenomDialogOpen, setIsDenomDialogOpen] = useState(false);
@@ -86,7 +88,8 @@ export function CurrenciesPage() {
   // Currency handlers
   const handleAddCurrency = () => {
     if (!currencyCode.trim() || !currencyName.trim() || !currencySymbol.trim()) return;
-    addCurrency(currencyCode.trim(), currencyName.trim(), currencySymbol.trim());
+    const rate = parseFloat(exchangeRate) || 1.0;
+    addCurrency(currencyCode.trim(), currencyName.trim(), currencySymbol.trim(), rate);
     resetCurrencyForm();
   };
 
@@ -103,6 +106,7 @@ export function CurrenciesPage() {
       code: currencyCode.trim().toUpperCase(),
       name: currencyName.trim(),
       symbol: currencySymbol.trim(),
+      exchangeRate: parseFloat(exchangeRate) || 1.0,
     });
     resetCurrencyForm();
   };
@@ -112,6 +116,7 @@ export function CurrenciesPage() {
     setCurrencyCode(currency.code);
     setCurrencyName(currency.name);
     setCurrencySymbol(currency.symbol);
+    setExchangeRate((currency.exchangeRate ?? 1.0).toString());
   };
 
   const resetCurrencyForm = () => {
@@ -119,6 +124,7 @@ export function CurrenciesPage() {
     setCurrencyCode('');
     setCurrencyName('');
     setCurrencySymbol('');
+    setExchangeRate('1.0');
     setIsCurrencyDialogOpen(false);
   };
 
@@ -243,6 +249,20 @@ export function CurrenciesPage() {
                   maxLength={3}
                 />
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="exchangeRate">Exchange Rate (1 {currencyCode || 'Foreign'} = ? {baseCurrency?.code})</Label>
+                <Input
+                  id="exchangeRate"
+                  type="number"
+                  step="0.0001"
+                  placeholder={`e.g., 3.67`}
+                  value={exchangeRate}
+                  onChange={(e) => setExchangeRate(e.target.value)}
+                />
+                <p className="text-[10px] text-muted-foreground">
+                  Example: If 1 {currencyCode || 'Foreign'} = 3.67 {baseCurrency?.code}, enter 3.67.
+                </p>
+              </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={resetCurrencyForm}>
@@ -321,7 +341,7 @@ export function CurrenciesPage() {
                       {currency.code} - {currency.name}
                     </div>
                     <div className="text-sm text-muted-foreground">
-                      {currency.denominations.length} denominations
+                      {currency.denominations.length} denominations • 1 {currency.code} = {currency.exchangeRate} {baseCurrency?.code}
                     </div>
                   </div>
                 </div>
@@ -405,6 +425,15 @@ export function CurrenciesPage() {
                               maxLength={3}
                             />
                           </div>
+                           <div className="space-y-2">
+                             <Label>Exchange Rate (1 {currencyCode || 'Foreign'} = ? {baseCurrency?.code})</Label>
+                             <Input
+                               type="number"
+                               step="0.0001"
+                               value={exchangeRate}
+                               onChange={(e) => setExchangeRate(e.target.value)}
+                             />
+                           </div>
                         </div>
                         <DialogFooter>
                           <Button variant="outline" onClick={resetCurrencyForm}>

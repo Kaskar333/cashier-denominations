@@ -1,7 +1,8 @@
 'use client';
 
+import { useState, useMemo } from 'react';
 import { useApp } from '@/lib/app-context';
-import { formatAmount } from '@/lib/store';
+import { formatAmount, calculateAllBalances } from '@/lib/store';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Table,
@@ -12,6 +13,13 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import {
   Coins,
@@ -19,28 +27,58 @@ import {
   TrendingDown,
   ArrowRightLeft,
   AlertTriangle,
+  CircleDollarSign,
 } from 'lucide-react';
 
 export function Dashboard() {
-  const { state, balances } = useApp();
-  const { transactions, currencies, settings } = state;
+  const { state } = useApp();
+  const { transactions, currencies, settings, users, currentUser } = state;
+
+  const [selectedUserId, setSelectedUserId] = useState<string>('all');
+
+  // Filter transactions based on selected user
+  const filteredTransactions = useMemo(() => {
+    if (selectedUserId === 'all') return transactions;
+    return transactions.filter((t) => t.userId === selectedUserId);
+  }, [transactions, selectedUserId]);
+
+  // Calculate balances for the selected user(s)
+  const dashboardBalances = useMemo(() => {
+    return calculateAllBalances(
+      transactions,
+      currencies,
+      selectedUserId === 'all' ? undefined : selectedUserId
+    );
+  }, [transactions, currencies, selectedUserId]);
 
   // Recent transactions (last 10)
-  const recentTransactions = [...transactions]
+  const recentTransactions = [...filteredTransactions]
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
     .slice(0, 10);
 
   // Calculate stats
-  const totalTransactions = transactions.length;
-  const totalFloats = transactions.filter((t) => t.type === 'float').length;
-  const totalPayIns = transactions.filter((t) => t.type === 'pay-in').length;
-  const totalPayOuts = transactions.filter((t) => t.type === 'pay-out').length;
-  const totalDrops = transactions.filter((t) => t.type === 'drop').length;
+  const totalTransactions = filteredTransactions.length;
+  const totalFloats = filteredTransactions.filter((t) => t.type === 'float').length;
+  const totalPayIns = filteredTransactions.filter((t) => t.type === 'pay-in').length;
+  const totalPayOuts = filteredTransactions.filter((t) => t.type === 'pay-out').length;
+  const totalDrops = filteredTransactions.filter((t) => t.type === 'drop').length;
 
   // Check for negative balances
-  const hasNegativeBalances = balances.some((b) =>
+  const hasNegativeBalances = dashboardBalances.some((b) =>
     b.denominations.some((d) => d.quantity < 0)
   );
+
+  const baseCurrency = currencies.find(c => c.id === settings.baseCurrencyId) || currencies[0];
+  const baseRate = baseCurrency?.exchangeRate || 1;
+
+  const totalNetWorthBase = useMemo(() => {
+    return dashboardBalances.reduce((sum, balance) => {
+      const currency = currencies.find(c => c.id === balance.currencyId);
+      const rate = currency?.exchangeRate || 1;
+      // Conversion: Value in Base = Value in Current * Rate (Price of 1 Unit in Base)
+      return sum + (balance.totalCombinedBalance * rate);
+    }, 0);
+  }, [dashboardBalances, currencies]);
 
   const getTransactionTypeColor = (type: string) => {
     switch (type) {
@@ -52,6 +90,8 @@ export function Dashboard() {
         return 'bg-warning/20 text-warning-foreground border-warning/30';
       case 'drop':
         return 'bg-destructive/20 text-destructive border-destructive/30';
+      case 'transfer':
+        return 'bg-blue-500/20 text-blue-500 border-blue-500/30';
       default:
         return 'bg-muted text-muted-foreground';
     }
@@ -60,11 +100,32 @@ export function Dashboard() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
-        <p className="text-sm text-muted-foreground">
-          Overview of cash balances and recent transactions
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
+          <p className="text-sm text-muted-foreground">
+            Overview of cash balances and recent transactions
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium">User:</span>
+          <Select
+            value={selectedUserId}
+            onValueChange={setSelectedUserId}
+          >
+            <SelectTrigger className="w-[200px]">
+              <SelectValue placeholder="All Users" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Users</SelectItem>
+              {users.map(u => (
+                <SelectItem key={u.id} value={u.id}>
+                  {u.name} {currentUser?.id === u.id ? '(You)' : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {/* Warning Banner */}
@@ -83,7 +144,23 @@ export function Dashboard() {
       )}
 
       {/* Stats Cards */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-4">
+        <Card className="bg-primary/5 border-primary/20">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-sm font-medium text-primary">
+              Portfolio Total ({baseCurrency?.code})
+            </CardTitle>
+            <CircleDollarSign className="h-4 w-4 text-primary" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-primary">
+              {formatAmount(totalNetWorthBase, baseCurrency?.symbol || '')}
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-1">
+              Combined value in {baseCurrency?.name}
+            </p>
+          </CardContent>
+        </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -93,12 +170,8 @@ export function Dashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{totalTransactions}</div>
-            <p className="text-xs text-muted-foreground">
-              {totalFloats} floats, {totalPayIns} pay-ins
-            </p>
           </CardContent>
         </Card>
-
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -107,11 +180,9 @@ export function Dashboard() {
             <TrendingUp className="h-4 w-4 text-success" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-success">{totalPayIns}</div>
-            <p className="text-xs text-muted-foreground">Cash received</p>
+            <div className="text-2xl font-bold">{totalPayIns}</div>
           </CardContent>
         </Card>
-
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -121,20 +192,6 @@ export function Dashboard() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{totalPayOuts}</div>
-            <p className="text-xs text-muted-foreground">Cash dispensed</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Drops
-            </CardTitle>
-            <Coins className="h-4 w-4 text-destructive" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-destructive">{totalDrops}</div>
-            <p className="text-xs text-muted-foreground">Cash removed</p>
           </CardContent>
         </Card>
       </div>
@@ -143,7 +200,7 @@ export function Dashboard() {
       <div>
         <h2 className="mb-4 text-lg font-semibold">Cash Balances by Currency</h2>
         <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-          {balances.map((balance) => {
+          {dashboardBalances.map((balance) => {
             const currency = currencies.find((c) => c.id === balance.currencyId);
             const hasNegative = balance.denominations.some((d) => d.quantity < 0);
 
@@ -159,14 +216,14 @@ export function Dashboard() {
                     <CardTitle className="text-base">
                       {balance.currencyCode} - {currency?.name}
                     </CardTitle>
-                    <span
-                      className={cn(
-                        'text-xl font-bold',
-                        balance.totalBalance < 0 ? 'text-destructive' : 'text-foreground'
-                      )}
-                    >
-                      {formatAmount(balance.totalBalance, balance.currencySymbol)}
-                    </span>
+                    <div className="text-right">
+                      <div className="text-sm font-semibold">
+                        {formatAmount(balance.totalCombinedBalance, balance.currencySymbol)}
+                      </div>
+                      <div className="text-xs text-primary">
+                        {formatAmount(balance.totalCombinedBalance * (currency?.exchangeRate || 1), baseCurrency?.symbol || '')} {baseCurrency?.code}
+                      </div>
+                    </div>
                   </div>
                 </CardHeader>
                 <CardContent className="pt-0">
@@ -242,6 +299,7 @@ export function Dashboard() {
                     <TableHead>Type</TableHead>
                     <TableHead>Currency</TableHead>
                     <TableHead className="text-right">Amount</TableHead>
+                    <TableHead className="text-right text-primary">{baseCurrency?.code} Equiv.</TableHead>
                     <TableHead>Time</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -262,8 +320,11 @@ export function Dashboard() {
                           </Badge>
                         </TableCell>
                         <TableCell className="font-mono">{tx.currencyCode}</TableCell>
-                        <TableCell className="text-right font-mono">
+                        <TableCell className="text-right font-mono font-bold">
                           {formatAmount(tx.totalAmount, currency?.symbol || '')}
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-primary font-medium">
+                          {formatAmount(tx.totalAmount * (currency?.exchangeRate || 1), baseCurrency?.symbol || '')}
                         </TableCell>
                         <TableCell className="text-muted-foreground">
                           {new Date(tx.timestamp).toLocaleString('en-US', {

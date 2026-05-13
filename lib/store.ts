@@ -19,6 +19,7 @@ const defaultCurrencies: Currency[] = [
     symbol: 'د.إ',
     allowNegativeBalance: false,
     allowDecimalDenominations: false,
+    exchangeRate: 3.68,
     denominations: [
       { id: 'aed-1000', value: 1000, label: '1000', currencyId: 'aed' },
       { id: 'aed-500', value: 500, label: '500', currencyId: 'aed' },
@@ -40,6 +41,7 @@ const defaultCurrencies: Currency[] = [
     symbol: '$',
     allowNegativeBalance: false,
     allowDecimalDenominations: false,
+    exchangeRate: 1.0,
     denominations: [
       { id: 'usd-100', value: 100, label: '100', currencyId: 'usd' },
       { id: 'usd-50', value: 50, label: '50', currencyId: 'usd' },
@@ -60,6 +62,7 @@ const defaultCurrencies: Currency[] = [
     symbol: '€',
     allowNegativeBalance: false,
     allowDecimalDenominations: false,
+    exchangeRate: 0.92,
     denominations: [
       { id: 'eur-500', value: 500, label: '500', currencyId: 'eur' },
       { id: 'eur-200', value: 200, label: '200', currencyId: 'eur' },
@@ -84,6 +87,7 @@ const defaultSettings: Settings = {
   allowNegativeBalances: false,
   allowDecimalDenominations: true,
   defaultCurrency: 'aed',
+  baseCurrencyId: 'usd',
   highlightDiscrepancies: true,
 };
 
@@ -91,6 +95,7 @@ const defaultUser: User = {
   id: 'admin-1',
   name: 'Admin User',
   role: 'admin',
+  isActive: true,
   createdAt: new Date().toISOString(),
 };
 
@@ -98,6 +103,7 @@ const initialState: AppState = {
   users: [defaultUser],
   currencies: defaultCurrencies,
   transactions: [],
+  notes: [],
   settings: defaultSettings,
   currentUser: defaultUser,
 };
@@ -121,8 +127,20 @@ export function loadState(): AppState {
       return {
         ...initialState,
         ...parsed,
-        currencies: parsed.currencies?.length > 0 ? parsed.currencies : defaultCurrencies,
-        settings: { ...defaultSettings, ...parsed.settings },
+        users: (parsed.users || [defaultUser]).map(u => ({
+          ...u,
+          isActive: u.isActive !== undefined ? u.isActive : true
+        })),
+        currencies: (parsed.currencies?.length > 0 ? parsed.currencies : defaultCurrencies).map(c => ({
+          ...c,
+          exchangeRate: c.exchangeRate !== undefined ? c.exchangeRate : 1.0
+        })),
+        notes: parsed.notes || [],
+        settings: { 
+          ...defaultSettings, 
+          ...parsed.settings,
+          baseCurrencyId: parsed.settings?.baseCurrencyId || defaultSettings.baseCurrencyId
+        },
       };
     }
   } catch (error) {
@@ -146,9 +164,12 @@ export function saveState(state: AppState): void {
 // Calculate cash balance for a specific currency
 export function calculateCashBalance(
   transactions: Transaction[],
-  currency: Currency
+  currency: Currency,
+  userId?: string
 ): CashBalance {
   const denominationBalances = new Map<string, number>();
+  let totalCardBalance = 0;
+  let totalWalletBalance = 0;
   
   // Initialize all denominations with 0
   currency.denominations.forEach((denom) => {
@@ -157,16 +178,56 @@ export function calculateCashBalance(
   
   // Process transactions
   transactions
-    .filter((t) => t.currencyId === currency.id)
+    .filter((t) => t.currencyId === currency.id && (!userId || t.userId === userId || t.targetUserId === userId))
     .forEach((transaction) => {
-      const multiplier = 
-        transaction.type === 'float' || transaction.type === 'pay-in' ? 1 :
-        transaction.type === 'pay-out' || transaction.type === 'drop' ? -1 : 0;
+      let multiplier = 0;
+      const isActor = transaction.userId === userId;
+      const isTarget = transaction.targetUserId === userId;
+
+      if (transaction.type === 'transfer') {
+        if (!userId) {
+          multiplier = 0; // Net zero for global balance
+        } else if (isActor && isTarget) {
+          multiplier = 0; // Transferring to yourself is a net zero
+        } else if (isActor) {
+          multiplier = -1; // Sender
+        } else if (isTarget) {
+          multiplier = 1; // Receiver
+        }
+      } else {
+        const baseMultiplier = (transaction.type === 'float' || transaction.type === 'pay-in') ? 1 : -1;
+        
+        if (!userId) {
+          multiplier = baseMultiplier; // Global balance
+        } else {
+          if (transaction.targetUserId) {
+            // Recorded on behalf of another user
+            if (isTarget) {
+              multiplier = baseMultiplier;
+            } else if (isActor) {
+              multiplier = 0; // The person who logged it doesn't get their balance affected
+            }
+          } else {
+            // Normal transaction
+            if (isActor) {
+              multiplier = baseMultiplier;
+            }
+          }
+        }
+      }
       
       transaction.denominations.forEach((td) => {
         const current = denominationBalances.get(td.denominationId) || 0;
         denominationBalances.set(td.denominationId, current + (td.quantity * multiplier));
       });
+
+      if (transaction.cardAmount) {
+        totalCardBalance += (transaction.cardAmount * multiplier);
+      }
+
+      if (transaction.walletAmount) {
+        totalWalletBalance += (transaction.walletAmount * multiplier);
+      }
     });
   
   // Build balance object
@@ -189,15 +250,19 @@ export function calculateCashBalance(
     currencySymbol: currency.symbol,
     denominations,
     totalBalance,
+    cardBalance: totalCardBalance,
+    walletBalance: totalWalletBalance,
+    totalCombinedBalance: totalBalance + totalCardBalance + totalWalletBalance,
   };
 }
 
 // Calculate all cash balances
 export function calculateAllBalances(
   transactions: Transaction[],
-  currencies: Currency[]
+  currencies: Currency[],
+  userId?: string
 ): CashBalance[] {
-  return currencies.map((currency) => calculateCashBalance(transactions, currency));
+  return currencies.map((currency) => calculateCashBalance(transactions, currency, userId));
 }
 
 // Format currency amount
@@ -223,6 +288,7 @@ export function exportToCSV(transactions: Transaction[], currencies: Currency[])
     'Type',
     'Currency',
     'Total Amount',
+    'Card Amount',
     'Timestamp',
     'Notes',
     'Denominations',
@@ -240,6 +306,7 @@ export function exportToCSV(transactions: Transaction[], currencies: Currency[])
       t.type,
       t.currencyCode,
       t.totalAmount.toFixed(2),
+      (t.cardAmount || 0).toFixed(2),
       t.timestamp,
       t.notes || '',
       denomDetails,

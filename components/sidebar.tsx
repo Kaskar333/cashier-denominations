@@ -12,6 +12,7 @@ import {
   Settings,
   LogOut,
   ChevronDown,
+  FileText,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,6 +28,7 @@ const navigation = [
   { name: 'Users', href: '/users', icon: Users, adminOnly: true },
   { name: 'Currencies', href: '/currencies', icon: Coins, adminOnly: true },
   { name: 'Transactions', href: '/transactions', icon: ArrowRightLeft },
+  { name: 'Notes', href: '/notes', icon: FileText },
   { name: 'Settings', href: '/settings', icon: Settings, adminOnly: true },
 ];
 

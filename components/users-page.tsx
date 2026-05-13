@@ -54,6 +54,7 @@ export function UsersPage() {
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [newUserName, setNewUserName] = useState('');
   const [newUserRole, setNewUserRole] = useState<UserRole>('cashier');
+  const [newUserIsActive, setNewUserIsActive] = useState(true);
 
   const handleAddUser = () => {
     if (!newUserName.trim()) return;
@@ -69,22 +70,26 @@ export function UsersPage() {
       ...editingUser,
       name: newUserName.trim(),
       role: newUserRole,
+      isActive: newUserIsActive,
     });
     setEditingUser(null);
     setNewUserName('');
     setNewUserRole('cashier');
+    setNewUserIsActive(true);
   };
 
   const openEditDialog = (user: User) => {
     setEditingUser(user);
     setNewUserName(user.name);
     setNewUserRole(user.role);
+    setNewUserIsActive(user.isActive);
   };
 
   const closeEditDialog = () => {
     setEditingUser(null);
     setNewUserName('');
     setNewUserRole('cashier');
+    setNewUserIsActive(true);
   };
 
   if (!isAdmin) {
@@ -245,9 +250,11 @@ export function UsersPage() {
                     {new Date(user.createdAt).toLocaleDateString()}
                   </TableCell>
                   <TableCell>
-                    {currentUser?.id === user.id && (
-                      <Badge className="bg-primary/10 text-primary">Active</Badge>
-                    )}
+                    <Badge 
+                      className={user.isActive ? "bg-success/20 text-success hover:bg-success/20" : "bg-muted text-muted-foreground hover:bg-muted"}
+                    >
+                      {user.isActive ? 'Active' : 'Inactive'}
+                    </Badge>
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-2">
@@ -297,7 +304,28 @@ export function UsersPage() {
                                 </SelectContent>
                               </Select>
                             </div>
-                          </div>
+                             <div className="space-y-2">
+                               <Label htmlFor="edit-status">Status</Label>
+                               <Select
+                                 value={newUserIsActive ? 'active' : 'inactive'}
+                                 onValueChange={(value) =>
+                                   setNewUserIsActive(value === 'active')
+                                 }
+                                 disabled={currentUser?.id === editingUser?.id}
+                               >
+                                 <SelectTrigger id="edit-status">
+                                   <SelectValue />
+                                 </SelectTrigger>
+                                 <SelectContent>
+                                   <SelectItem value="active">Active</SelectItem>
+                                   <SelectItem value="inactive">Inactive</SelectItem>
+                                 </SelectContent>
+                               </Select>
+                               {currentUser?.id === editingUser?.id && (
+                                 <p className="text-[10px] text-muted-foreground">You cannot deactivate your own account.</p>
+                               )}
+                             </div>
+                           </div>
                           <DialogFooter>
                             <Button variant="outline" onClick={closeEditDialog}>
                               Cancel

@@ -284,6 +284,32 @@ export function SettingsPage() {
               </SelectContent>
             </Select>
           </div>
+
+          <Separator />
+
+          <div className="flex items-center justify-between">
+            <div className="space-y-0.5">
+              <Label>Base Currency for Conversion</Label>
+              <p className="text-sm text-muted-foreground">
+                Reference currency for total valuations across the app
+              </p>
+            </div>
+            <Select
+              value={settings.baseCurrencyId}
+              onValueChange={(value) => updateSettings({ baseCurrencyId: value })}
+            >
+              <SelectTrigger className="w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {currencies.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.code} - {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </CardContent>
       </Card>
 

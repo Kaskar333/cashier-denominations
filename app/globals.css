@@ -4,6 +4,51 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  /* Modern clean light theme - optimized for readability */
+  --background: oklch(0.98 0 0); /* slightly off-white for reduced eye strain */
+  --foreground: oklch(0.15 0 0); /* dark gray/black text */
+  --card: oklch(1 0 0); /* white cards */
+  --card-foreground: oklch(0.15 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.15 0 0);
+  --primary: oklch(0.45 0.15 250); /* professional blue */
+  --primary-foreground: oklch(0.98 0 0);
+  --secondary: oklch(0.95 0 0); /* light gray */
+  --secondary-foreground: oklch(0.2 0 0);
+  --muted: oklch(0.95 0 0);
+  --muted-foreground: oklch(0.45 0 0); /* readable gray */
+  --accent: oklch(0.95 0 0);
+  --accent-foreground: oklch(0.2 0 0);
+  --destructive: oklch(0.6 0.2 25);
+  --destructive-foreground: oklch(0.98 0 0);
+  --border: oklch(0.85 0 0);
+  --input: oklch(0.85 0 0);
+  --ring: oklch(0.45 0.15 250);
+  /* Chart colors */
+  --chart-1: oklch(0.55 0.15 250); /* blue */
+  --chart-2: oklch(0.6 0.15 175); /* teal */
+  --chart-3: oklch(0.7 0.15 85); /* yellow */
+  --chart-4: oklch(0.65 0.15 50); /* orange */
+  --chart-5: oklch(0.5 0.15 280); /* purple */
+  /* Success/Warning/Info colors */
+  --success: oklch(0.55 0.15 145); /* green */
+  --success-foreground: oklch(0.98 0 0);
+  --warning: oklch(0.75 0.15 70);
+  --warning-foreground: oklch(0.15 0 0);
+  --info: oklch(0.55 0.15 250);
+  --info-foreground: oklch(0.98 0 0);
+  --radius: 0.5rem;
+  --sidebar: oklch(0.98 0 0);
+  --sidebar-foreground: oklch(0.15 0 0);
+  --sidebar-primary: oklch(0.45 0.15 250);
+  --sidebar-primary-foreground: oklch(0.98 0 0);
+  --sidebar-accent: oklch(0.95 0 0);
+  --sidebar-accent-foreground: oklch(0.15 0 0);
+  --sidebar-border: oklch(0.85 0 0);
+  --sidebar-ring: oklch(0.45 0.15 250);
+}
+
+.dark {
   /* Dark theme by default - professional QA dashboard */
   --background: oklch(0.09 0 0);
   --foreground: oklch(0.95 0 0);
@@ -37,7 +82,6 @@
   --warning-foreground: oklch(0.15 0 0);
   --info: oklch(0.65 0.18 250);
   --info-foreground: oklch(0.95 0 0);
-  --radius: 0.5rem;
   --sidebar: oklch(0.07 0 0);
   --sidebar-foreground: oklch(0.95 0 0);
   --sidebar-primary: oklch(0.65 0.18 250);
@@ -102,4 +146,71 @@
   body {
     @apply bg-background text-foreground;
   }
+}
+
+/* Rich Text Editor Styles */
+[data-placeholder]:empty:before {
+  content: attr(data-placeholder);
+  color: var(--muted-foreground);
+  opacity: 0.5;
+  pointer-events: none;
+  display: block;
+}
+
+[contenteditable] {
+  min-height: 200px;
+}
+
+.prose h1 {
+  font-size: 1.8rem;
+  font-weight: 800;
+  margin-top: 1.2rem;
+  margin-bottom: 0.8rem;
+  color: var(--foreground);
+}
+
+.prose h2 {
+  font-size: 1.4rem;
+  font-weight: 700;
+  margin-top: 1rem;
+  margin-bottom: 0.6rem;
+  color: var(--foreground);
+}
+
+.prose ul {
+  list-style-type: disc;
+  padding-left: 1.5rem;
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.prose ol {
+  list-style-type: decimal;
+  padding-left: 1.5rem;
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.prose p {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+  line-height: 1.6;
+  min-height: 1em; /* Ensure empty paragraphs have height */
+}
+
+.prose p:empty:before {
+  content: '\00a0';
+}
+
+.prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  margin: 1.5rem 0;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  transition: transform 0.2s ease;
+}
+
+.prose img:hover {
+  transform: scale(1.01);
 }

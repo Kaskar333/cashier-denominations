@@ -12,6 +12,7 @@ import type {
   TransactionType,
   TransactionDenomination,
   TestScenario,
+  Note,
 } from './types';
 import {
   loadState,
@@ -39,6 +40,10 @@ type AppAction =
   | { type: 'CLEAR_TRANSACTIONS' }
   | { type: 'UPDATE_SETTINGS'; payload: Partial<Settings> }
   | { type: 'IMPORT_SCENARIO'; payload: TestScenario }
+  | { type: 'TOGGLE_USER_STATUS'; payload: string }
+  | { type: 'ADD_NOTE'; payload: Note }
+  | { type: 'UPDATE_NOTE'; payload: Note }
+  | { type: 'DELETE_NOTE'; payload: string }
   | { type: 'RESET_STATE' };
 
 // Reducer
@@ -65,6 +70,12 @@ function appReducer(state: AppState, action: AppAction): AppState {
         ...state,
         users: state.users.filter((u) => u.id !== action.payload),
         currentUser: state.currentUser?.id === action.payload ? null : state.currentUser,
+      };
+    
+    case 'TOGGLE_USER_STATUS':
+      return {
+        ...state,
+        users: state.users.map((u) => (u.id === action.payload ? { ...u, isActive: !u.isActive } : u)),
       };
     
     case 'ADD_CURRENCY':
@@ -149,6 +160,18 @@ function appReducer(state: AppState, action: AppAction): AppState {
       return { ...state, transactions: [...state.transactions, ...newTransactions] };
     }
     
+    case 'ADD_NOTE':
+      return { ...state, notes: [action.payload, ...state.notes] };
+    
+    case 'UPDATE_NOTE':
+      return {
+        ...state,
+        notes: state.notes.map((n) => (n.id === action.payload.id ? action.payload : n)),
+      };
+    
+    case 'DELETE_NOTE':
+      return { ...state, notes: state.notes.filter((n) => n.id !== action.payload) };
+    
     case 'RESET_STATE':
       return resetStoredState();
     
@@ -168,7 +191,7 @@ interface AppContextValue {
   updateUser: (user: User) => void;
   deleteUser: (id: string) => void;
   // Currency actions
-  addCurrency: (code: string, name: string, symbol: string) => void;
+  addCurrency: (code: string, name: string, symbol: string, exchangeRate: number) => void;
   updateCurrency: (currency: Currency) => void;
   deleteCurrency: (id: string) => void;
   // Denomination actions
@@ -180,7 +203,11 @@ interface AppContextValue {
     type: TransactionType,
     currencyId: string,
     denominations: TransactionDenomination[],
-    notes?: string
+    notes?: string,
+    targetUserId?: string,
+    sourceUserId?: string,
+    cardAmount?: number,
+    walletAmount?: number
   ) => void;
   deleteTransaction: (id: string) => void;
   clearTransactions: () => void;
@@ -188,6 +215,11 @@ interface AppContextValue {
   updateSettings: (settings: Partial<Settings>) => void;
   // Import/Export
   importScenario: (scenario: TestScenario) => void;
+  toggleUserStatus: (id: string) => void;
+  // Note actions
+  addNote: (title: string, content: string) => void;
+  updateNote: (note: Note) => void;
+  deleteNote: (id: string) => void;
   resetState: () => void;
   // Helpers
   isAdmin: boolean;
@@ -202,10 +234,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       users: [],
       currencies: [],
       transactions: [],
+      notes: [],
       settings: {
         allowNegativeBalances: false,
         allowDecimalDenominations: true,
         defaultCurrency: 'aed',
+        baseCurrencyId: 'usd',
         highlightDiscrepancies: true,
       },
       currentUser: null,
@@ -244,6 +278,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       id: generateId(),
       name,
       role,
+      isActive: true,
       createdAt: new Date().toISOString(),
     };
     dispatch({ type: 'ADD_USER', payload: user });
@@ -257,15 +292,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'DELETE_USER', payload: id });
   };
   
-  const addCurrency = (code: string, name: string, symbol: string) => {
+  const addCurrency = (code: string, name: string, symbol: string, exchangeRate: number) => {
+    const currencyId = generateId();
+    const defaultDenomValues = [1000, 500, 200, 100, 50, 20, 10, 5, 1];
+    
     const currency: Currency = {
-      id: generateId(),
+      id: currencyId,
       code: code.toUpperCase(),
       name,
       symbol,
-      denominations: [],
+      denominations: defaultDenomValues.map(val => ({
+        id: generateId(),
+        value: val,
+        label: val.toString(),
+        currencyId: currencyId
+      })),
       allowNegativeBalance: false,
       allowDecimalDenominations: false,
+      exchangeRate,
     };
     dispatch({ type: 'ADD_CURRENCY', payload: currency });
   };
@@ -300,20 +344,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     type: TransactionType,
     currencyId: string,
     denominations: TransactionDenomination[],
-    notes?: string
+    notes?: string,
+    targetUserId?: string,
+    sourceUserId?: string,
+    cardAmount?: number,
+    walletAmount?: number
   ) => {
     const currency = state.currencies.find((c) => c.id === currencyId);
     if (!currency || !state.currentUser) return;
     
-    const totalAmount = denominations.reduce((sum, d) => sum + d.total, 0);
+    const cashTotal = denominations.reduce((sum, d) => sum + d.total, 0);
+    const totalAmount = cashTotal + (cardAmount || 0) + (walletAmount || 0);
     
     const transaction: Transaction = {
       id: generateId(),
       type,
-      userId: state.currentUser.id,
+      userId: sourceUserId || state.currentUser.id,
+      targetUserId,
       currencyId,
       currencyCode: currency.code,
       denominations: denominations.filter((d) => d.quantity !== 0),
+      cardAmount,
+      walletAmount,
       totalAmount,
       timestamp: new Date().toISOString(),
       notes,
@@ -338,8 +390,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'IMPORT_SCENARIO', payload: scenario });
   };
   
+  const toggleUserStatus = (id: string) => {
+    dispatch({ type: 'TOGGLE_USER_STATUS', payload: id });
+  };
+  
   const resetState = () => {
     dispatch({ type: 'RESET_STATE' });
+  };
+  
+  const addNote = (title: string, content: string) => {
+    const note: Note = {
+      id: generateId(),
+      title,
+      content,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      userId: state.currentUser?.id || 'unknown',
+    };
+    dispatch({ type: 'ADD_NOTE', payload: note });
+  };
+
+  const updateNote = (note: Note) => {
+    const updatedNote = {
+      ...note,
+      updatedAt: new Date().toISOString(),
+    };
+    dispatch({ type: 'UPDATE_NOTE', payload: updatedNote });
+  };
+
+  const deleteNote = (id: string) => {
+    dispatch({ type: 'DELETE_NOTE', payload: id });
   };
   
   const isAdmin = state.currentUser?.role === 'admin';
@@ -363,12 +443,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     clearTransactions,
     updateSettings,
     importScenario,
+    toggleUserStatus,
     resetState,
+    addNote,
+    updateNote,
+    deleteNote,
     isAdmin,
   };
   
   if (!isInitialized) {
-    return null; // Or a loading spinner
+    return null;
   }
   
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
